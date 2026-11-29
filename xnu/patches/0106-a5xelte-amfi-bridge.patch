@@ -365,15 +365,15 @@
 +
  static mac_policy_handle_t sweet_amfi_mac_handle;
 +static const amfi_t sweet_amfi_kern = {
-+	.OSEntitlements_invalidate = sweet_amfi_OSEntitlements_invalidate,
-+	.OSEntitlements_asdict = sweet_amfi_OSEntitlements_asdict,
-+	.OSEntitlements_query = (amfi_OSEntitlements_query)sweet_amfi_OSEntitlements_query,
-+	.OSEntitlements_get_transmuted = NULL,
-+	.OSEntitlements_get_xml = NULL,
++	.OSEntitlements_invalidate = sweet_amfi_entitlements_invalidate,
++	.OSEntitlements_asdict = sweet_amfi_entitlements_as_dict,
++	.OSEntitlements_query = sweet_amfi_entitlements_query,
++	.OSEntitlements_get_transmuted = sweet_amfi_entitlements_get_transmuted,
++	.OSEntitlements_get_xml = sweet_amfi_entitlements_get_xml,
 +	.CoreEntitlements = {0},
-+	.get_legacy_profile_exemptions = NULL,
-+	.get_udid = NULL,
-+	.query_context_to_object = NULL,
++	.get_legacy_profile_exemptions = sweet_amfi_get_legacy_profile_exemptions,
++	.get_udid = sweet_amfi_get_udid,
++	.query_context_to_object = sweet_amfi_query_context_to_object,
 +#if KERN_AMFI_SUPPORTS_OSENTITLEMENTS_API
 +	.OSEntitlements = {
 +		.version = OSENTITLEMENTS_INTERFACE_VERSION,
