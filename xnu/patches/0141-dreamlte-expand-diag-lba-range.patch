@@ -1,0 +1,17 @@
+diff -ruN ./bsd/dev/sweet_ufs.c ../diaglba-b/bsd/dev/sweet_ufs.c
+--- a/bsd/dev/sweet_ufs.c	2026-11-29 18:51:27.288822611 -0500
++++ b/bsd/dev/sweet_ufs.c	2026-11-29 18:51:27.309015989 -0500
+@@ -731,11 +731,11 @@
+ /*
+  * Raw diagnostic write for panic/breadcrumb sink. Writes exactly one 4K block
+  * to an absolute UFS LBA. Restricted to the NAD_REFER scratch partition
+- * (sda26, LBA 2126208, 256 blocks) so it cannot touch USERDATA/BOOT/etc.
++ * (sda26, LBA 2126208, 1024 blocks) so it cannot touch USERDATA/BOOT/etc.
+  * Best-effort: returns errno, never panics.
+  */
+ #define SWEET_UFS_DIAG_LBA   2126208ULL
+-#define SWEET_UFS_DIAG_BLKS  256ULL
++#define SWEET_UFS_DIAG_BLKS  1024ULL
+ 
+ int
+ sweet_ufs_early_init(void)

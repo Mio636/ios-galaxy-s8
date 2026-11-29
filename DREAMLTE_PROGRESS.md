@@ -769,6 +769,7 @@ This section records the current work on branch `integrate/gpu-metal-amfi` (also
 - The breadcrumb BOOT produced a valid `XNKL` ring (234 writes) that again ends after `Serial keyboard started`. Its single `DREAMLTE BKPT:` line is heavily interleaved because multiple CPUs write the shared 4 KiB printf record without locking. Exact-subsequence analysis shows only `DREAMLTE BKPT: bsd_ast launching bsdinit_task` survived intact, so `bsd_ast()` did invoke `bsdinit_task()`; the other breadcrumbs (`bsdinit_task entered`, `vm_init_before_launchd done`, `dreamlte_bsd_late done`, `calling load_init_program`, and all startup-thread markers) are unreadable in that interleaved line. The user's photo shows a static Apple logo with a dark bar through the upper part, consistent with a stalled DECON frame rather than a progress indicator.
 - Patch `0140-dreamlte-raw-breadcrumbs.patch` replaces the interleaved printf breadcrumbs with `sweet_bkpt_raw()`: one self-contained 4 KiB `XBKP` record written atomically to NAD_REFER blocks 512..543, outside the 256-block XNKL console ring. Tags are short (`B01-BSDINIT-ENTERED` … `B11-ENTER-VM-PAGEOUT`) and `tools/dreamlte/xnkl-bkpt.py` decodes them in sequence order. Future pulls must read 1024 blocks from `sda26`, not 256, to include the breadcrumb area.
 - CI `46323845823` (`d8199c6`, patch `0140`) succeeded. Kernel SHA-256 `f4475ab7f432c5b85efb1ac3bc30f09fa8723c57cb8dd513f254b7831d2a1981`; all `B01`…`B11` tags, `_sweet_bkpt_raw`, the AMFI hook symbols and the GPU/XNKL markers are present. BOOT `s8-ios-boot-integrated-rawbkpt-autotwrp.img` SHA-256 `479e03741198612bb552fd44440a17f6c766a200fe8935121eb5d4efcff03977` was flashed and verified with `s8autotwrp=300`.
+- That boot produced **no `XBKP` records at all**. Cause found: `sweet_ufs_raw_write()` range-checks every LBA against `SWEET_UFS_DIAG_LBA + SWEET_UFS_DIAG_BLKS`, and patch `0138` set that limit to only 256 blocks. The breadcrumb area at LBA `2126208 + 512` was therefore rejected with `EINVAL` and silently dropped. The old `DREAMLTE BKPT:` line still visible in the ring is stale data from a previous boot: this boot wrote only 232 of 255 slots, so the remaining slots were never overwritten. Patch `0141-dreamlte-expand-diag-lba-range.patch` raises `SWEET_UFS_DIAG_BLKS` to 1024, still entirely inside NAD_REFER.
 
 ### Current code fix (pending rebuild)
 
@@ -779,7 +780,7 @@ This section records the current work on branch `integrate/gpu-metal-amfi` (also
 
 ### Next steps
 
-1. Push patch `0140` to `s8-dreamlte` and wait for CI success.
+1. Push patch `0141` to `s8-dreamlte` and wait for CI success.
 2. Download the kernel artifact, verify the `XBKP` writer and AMFI markers, then build a BOOT with the conservative GPU args plus `s8autotwrp=300`.
 3. With the phone in TWRP, flash only BOOT and verify readback.
 4. Boot, wait at least five minutes, return to TWRP, then pull 1024 blocks from `sda26` and decode both the XNKL ring and the raw `XBKP` records. The last tag identifies the exact stall point.
