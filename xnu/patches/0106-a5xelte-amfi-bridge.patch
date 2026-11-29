@@ -377,14 +377,14 @@
 +#if KERN_AMFI_SUPPORTS_OSENTITLEMENTS_API
 +	.OSEntitlements = {
 +		.version = OSENTITLEMENTS_INTERFACE_VERSION,
-+		.adjustContextWithMonitor = NULL,
-+		.adjustContextWithoutMonitor = NULL,
-+		.queryEntitlementBoolean = NULL,
-+		.queryEntitlementBooleanWithProc = NULL,
-+		.queryEntitlementString = NULL,
-+		.queryEntitlementStringWithProc = NULL,
-+		.copyEntitlementAsOSObject = NULL,
-+		.copyEntitlementAsOSObjectWithProc = NULL,
++		.adjustContextWithMonitor = sweet_amfi_adjust_with_monitor,
++		.adjustContextWithoutMonitor = sweet_amfi_adjust_without_monitor,
++		.queryEntitlementBoolean = sweet_amfi_query_boolean,
++		.queryEntitlementBooleanWithProc = sweet_amfi_query_boolean_with_proc,
++		.queryEntitlementString = sweet_amfi_query_string,
++		.queryEntitlementStringWithProc = sweet_amfi_query_string_with_proc,
++		.copyEntitlementAsOSObject = sweet_amfi_copy_object,
++		.copyEntitlementAsOSObjectWithProc = sweet_amfi_copy_object_with_proc,
 +	},
 +#endif
 +};
@@ -434,8 +434,8 @@
  {
 +#if SWEET || A5XELTE
 +	/*
-+	 * Minimal built-in AMFI lacks OSEntitlements vtable hooks used by
-+	 * acceleration on xnu-8796; skip to avoid null deref at amfi+0x1a0.
++	 * CoreEntitlements state is empty on this built-in AMFI; skip the
++	 * xnu-8796 acceleration path (the OSEntitlements hooks are wired).
 +	 */
 +	return 0;
 +#endif
