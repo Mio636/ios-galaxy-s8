@@ -244,11 +244,11 @@ index 1966bdd..4138e1f 100644
 +static void
 +klog_disk_write_header(void)
 +{
-+	uint32_t hdr[128];
++	uint32_t hdr[1024]; /* sweet_ufs_raw_write() always copies a full 4 KiB block */
 +	unsigned i;
 +
 +	if (klog_disk_error) return;
-+	for (i = 0; i < 128; i++) hdr[i] = 0;
++	for (i = 0; i < 1024; i++) hdr[i] = 0;
 +	hdr[0] = KLOG_DISK_MAGIC;
 +	hdr[1] = 1;
 +	hdr[2] = klog_disk_write;
