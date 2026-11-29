@@ -1,0 +1,79 @@
+diff -ruN ./bsd/kern/bsd_init.c ../breadcrumb-b/bsd/kern/bsd_init.c
+--- a/bsd/kern/bsd_init.c	2026-11-29 18:04:48.787837163 -0500
++++ b/bsd/kern/bsd_init.c	2026-11-29 18:04:48.835331462 -0500
+@@ -1089,6 +1089,8 @@
+ {
+ 	proc_t p = current_proc();
+ 
++	printf("DREAMLTE BKPT: bsdinit_task entered\n");
++
+ 	process_name("init", p);
+ 
+ 	/* Set up exception-to-signal reflection */
+@@ -1099,6 +1101,7 @@
+ #endif
+ 
+ 	vm_init_before_launchd();
++	printf("DREAMLTE BKPT: vm_init_before_launchd done\n");
+ 
+ #if CONFIG_XNUPOST
+ 	int result = bsd_list_tests();
+@@ -1114,8 +1117,10 @@
+ 	{
+ 		extern void dreamlte_bsd_late(void);
+ 		dreamlte_bsd_late();
++		printf("DREAMLTE BKPT: dreamlte_bsd_late done\n");
+ 	}
+ #endif
++	printf("DREAMLTE BKPT: calling load_init_program\n");
+ 	load_init_program(p);
+ 	lock_trace = 1;
+ }
+diff -ruN ./bsd/kern/kern_sig.c ../breadcrumb-b/bsd/kern/kern_sig.c
+--- a/bsd/kern/kern_sig.c	2026-11-29 18:04:48.798210145 -0500
++++ b/bsd/kern/kern_sig.c	2026-11-29 18:04:48.833769927 -0500
+@@ -3401,6 +3401,7 @@
+ 
+ 	if (!bsd_init_done) {
+ 		bsd_init_done = 1;
++		printf("DREAMLTE BKPT: bsd_ast launching bsdinit_task\n");
+ 		bsdinit_task();
+ 	}
+ }
+diff -ruN ./osfmk/kern/startup.c ../breadcrumb-b/osfmk/kern/startup.c
+--- a/osfmk/kern/startup.c	2026-11-29 18:04:48.811757035 -0500
++++ b/osfmk/kern/startup.c	2026-11-29 18:04:48.833484969 -0500
+@@ -789,16 +789,20 @@
+ #ifdef  MACH_BSD
+ 	bsd_init();
+ #endif
++	printf("DREAMLTE BKPT: bsd_init returned\n");
+ 
+ 
+ 	/*
+ 	 * Get rid of pages used for early boot tracing.
+ 	 */
+ 	kdebug_free_early_buf();
++	printf("DREAMLTE BKPT: kdebug early buf freed\n");
+ 
+ 	serial_keyboard_init();         /* Start serial keyboard if wanted */
++	printf("DREAMLTE BKPT: serial keyboard init done\n");
+ 
+ 	vm_page_init_local_q(machine_info.max_cpus);
++	printf("DREAMLTE BKPT: vm_page_init_local_q done\n");
+ 
+ 	thread_bind(PROCESSOR_NULL);
+ 
+@@ -808,10 +812,12 @@
+ 	 * any remaining vm_pages that were delayed earlier by pmap_startup().
+ 	 */
+ 	vm_free_delayed_pages();
++	printf("DREAMLTE BKPT: vm_free_delayed_pages done\n");
+ 
+ 	/*
+ 	 *	Become the pageout daemon.
+ 	 */
++	printf("DREAMLTE BKPT: entering vm_pageout\n");
+ 	vm_pageout();
+ 	/*NOTREACHED*/
+ }
