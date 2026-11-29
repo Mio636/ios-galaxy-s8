@@ -1,0 +1,154 @@
+diff -ruN ./bsd/kern/bsd_init.c ../rawbkpt-b/bsd/kern/bsd_init.c
+--- a/bsd/kern/bsd_init.c	2026-11-29 18:31:16.000080310 -0500
++++ b/bsd/kern/bsd_init.c	2026-11-29 18:31:16.057500781 -0500
+@@ -1084,12 +1084,14 @@
+ 	bsd_init_kprintf("done\n");
+ }
+ 
++extern void sweet_bkpt_raw(const char *);
++
+ void
+ bsdinit_task(void)
+ {
+ 	proc_t p = current_proc();
+ 
+-	printf("DREAMLTE BKPT: bsdinit_task entered\n");
++	sweet_bkpt_raw("B01-BSDINIT-ENTERED");
+ 
+ 	process_name("init", p);
+ 
+@@ -1101,7 +1103,7 @@
+ #endif
+ 
+ 	vm_init_before_launchd();
+-	printf("DREAMLTE BKPT: vm_init_before_launchd done\n");
++	sweet_bkpt_raw("B02-VM-INIT-BEFORE-LAUNCHD");
+ 
+ #if CONFIG_XNUPOST
+ 	int result = bsd_list_tests();
+@@ -1117,10 +1119,10 @@
+ 	{
+ 		extern void dreamlte_bsd_late(void);
+ 		dreamlte_bsd_late();
+-		printf("DREAMLTE BKPT: dreamlte_bsd_late done\n");
++		sweet_bkpt_raw("B03-DREAMLTE-LATE");
+ 	}
+ #endif
+-	printf("DREAMLTE BKPT: calling load_init_program\n");
++	sweet_bkpt_raw("B04-CALL-LOAD-INIT");
+ 	load_init_program(p);
+ 	lock_trace = 1;
+ }
+diff -ruN ./bsd/kern/kern_sig.c ../rawbkpt-b/bsd/kern/kern_sig.c
+--- a/bsd/kern/kern_sig.c	2026-11-29 18:31:16.011274411 -0500
++++ b/bsd/kern/kern_sig.c	2026-11-29 18:31:16.057882607 -0500
+@@ -3293,6 +3293,8 @@
+ 	return res;
+ }
+ 
++extern void sweet_bkpt_raw(const char *);
++
+ void
+ bsd_ast(thread_t thread)
+ {
+@@ -3401,7 +3403,7 @@
+ 
+ 	if (!bsd_init_done) {
+ 		bsd_init_done = 1;
+-		printf("DREAMLTE BKPT: bsd_ast launching bsdinit_task\n");
++		sweet_bkpt_raw("B05-BSD-AST-LAUNCH");
+ 		bsdinit_task();
+ 	}
+ }
+diff -ruN ./osfmk/kern/startup.c ../rawbkpt-b/osfmk/kern/startup.c
+--- a/osfmk/kern/startup.c	2026-11-29 18:31:16.023606713 -0500
++++ b/osfmk/kern/startup.c	2026-11-29 18:31:16.058542372 -0500
+@@ -589,6 +589,8 @@
+  * Now running in a thread.  Kick off other services,
+  * invoke user bootstrap, enter pageout loop.
+  */
++extern void sweet_bkpt_raw(const char *);
++
+ static void
+ kernel_bootstrap_thread(void)
+ {
+@@ -789,20 +791,20 @@
+ #ifdef  MACH_BSD
+ 	bsd_init();
+ #endif
+-	printf("DREAMLTE BKPT: bsd_init returned\n");
++	sweet_bkpt_raw("B06-BSD-INIT-RETURNED");
+ 
+ 
+ 	/*
+ 	 * Get rid of pages used for early boot tracing.
+ 	 */
+ 	kdebug_free_early_buf();
+-	printf("DREAMLTE BKPT: kdebug early buf freed\n");
++	sweet_bkpt_raw("B07-KDEBUG-FREED");
+ 
+ 	serial_keyboard_init();         /* Start serial keyboard if wanted */
+-	printf("DREAMLTE BKPT: serial keyboard init done\n");
++	sweet_bkpt_raw("B08-SERIAL-KEYBOARD-DONE");
+ 
+ 	vm_page_init_local_q(machine_info.max_cpus);
+-	printf("DREAMLTE BKPT: vm_page_init_local_q done\n");
++	sweet_bkpt_raw("B09-VM-PAGEQ-DONE");
+ 
+ 	thread_bind(PROCESSOR_NULL);
+ 
+@@ -812,12 +814,12 @@
+ 	 * any remaining vm_pages that were delayed earlier by pmap_startup().
+ 	 */
+ 	vm_free_delayed_pages();
+-	printf("DREAMLTE BKPT: vm_free_delayed_pages done\n");
++	sweet_bkpt_raw("B10-VM-FREE-DELAYED-DONE");
+ 
+ 	/*
+ 	 *	Become the pageout daemon.
+ 	 */
+-	printf("DREAMLTE BKPT: entering vm_pageout\n");
++	sweet_bkpt_raw("B11-ENTER-VM-PAGEOUT");
+ 	vm_pageout();
+ 	/*NOTREACHED*/
+ }
+diff -ruN ./pexpert/arm/pe_serial.c ../rawbkpt-b/pexpert/arm/pe_serial.c
+--- a/pexpert/arm/pe_serial.c	2026-11-29 18:31:16.035742868 -0500
++++ b/pexpert/arm/pe_serial.c	2026-11-29 18:31:16.055376900 -0500
+@@ -738,6 +738,9 @@
+ #define KLOG_DISK_BLKS  256u
+ #define KLOG_DISK_DATA  (KLOG_DISK_BLKS - 1u)
+ #define KLOG_DISK_MAGIC 0x4c4b4e58u /* XNKL */
++#define BKPT_DISK_LBA   (KLOG_DISK_LBA + 512ULL)
++#define BKPT_SLOTS      32u
++static uint32_t bkpt_seq;
+ static volatile uint32_t *klog_hdr;
+ static volatile uint8_t *klog_data;
+ static uint32_t klog_start, klog_size;
+@@ -891,6 +894,26 @@
+ 	if (!klog_inited) klog_init();
+ 	for (i = 0; i < n; i++) klog_putc((uint8_t)s[i]);
+ }
++
++/* Write one self-contained 4 KiB breadcrumb record.  The shared kprintf
++ * stream interleaves characters from multiple CPUs, which made the earlier
++ * printf breadcrumbs unreadable; these records are written atomically. */
++void
++sweet_bkpt_raw(const char *tag)
++{
++	uint32_t buf[1024];
++	uint32_t i, n, seq;
++
++	for (i = 0; i < 1024; i++) buf[i] = 0;
++	buf[0] = 0x504b4258u; /* XBKP */
++	seq = ++bkpt_seq;
++	buf[1] = seq;
++	for (n = 0; tag != NULL && tag[n] != '\0' && n < 96; n++) {
++		((char *)buf)[8 + n] = tag[n];
++	}
++	if (sweet_ufs_ready())
++		(void)sweet_ufs_raw_write(BKPT_DISK_LBA + (seq % BKPT_SLOTS), buf, 1);
++}
+ #endif
+ 
+ 
