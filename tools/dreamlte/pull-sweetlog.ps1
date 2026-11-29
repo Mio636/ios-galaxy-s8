@@ -11,15 +11,24 @@ New-Item -ItemType Directory -Force $dir | Out-Null
 $bin = Join-Path $dir "sweetlog-$Name.bin"
 $txt = Join-Path $dir "sweetlog-$Name.txt"
 $pmsg = Join-Path $dir "pmsg-$Name.txt"
+$disk = Join-Path $dir "xnkl-$Name.bin"
+$diskTxt = Join-Path $dir "xnkl-$Name.txt"
 # Compute the skip on the host: TWRP's 32-bit shell overflows on a 51 GiB partition.
 $devSize = [int64](adb shell blockdev --getsize64 /dev/block/sda27).Trim()
 $skip = [int64]($devSize / 4096 - 1025)
 adb shell "dd if=/dev/block/sda27 of=/tmp/slog.bin bs=4096 skip=$skip count=1025 2>/dev/null"
 adb pull /tmp/slog.bin $bin | Out-Null
 adb pull /sys/fs/pstore/pmsg-ramoops-0 $pmsg | Out-Null
+adb shell 'dd if=/dev/block/sda26 of=/tmp/xnkl.bin bs=4096 count=256 2>/dev/null'
+adb pull /tmp/xnkl.bin $disk | Out-Null
 $wslBin = (wsl -d Ubuntu wslpath -a ($bin -replace '\\', '/')).Trim()
 $wslTxt = (wsl -d Ubuntu wslpath -a ($txt -replace '\\', '/')).Trim()
 $wslTool = (wsl -d Ubuntu wslpath -a ((Join-Path $repo 'tools\sweet-log.py') -replace '\\', '/')).Trim()
 wsl -d Ubuntu python3 $wslTool $wslBin $wslTxt
+$wslDisk = (wsl -d Ubuntu wslpath -a ($disk -replace '\\', '/')).Trim()
+$wslDiskTxt = (wsl -d Ubuntu wslpath -a ($diskTxt -replace '\\', '/')).Trim()
+$wslXnkl = (wsl -d Ubuntu wslpath -a ((Join-Path $repo 'tools\dreamlte\xnkl-decode.py') -replace '\\', '/')).Trim()
+wsl -d Ubuntu python3 $wslXnkl $wslDisk $wslDiskTxt
 Write-Output "kernel log: $txt"
 Write-Output "pmsg log:   $pmsg"
+Write-Output "disk klog:  $diskTxt (raw: $disk)"
