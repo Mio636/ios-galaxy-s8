@@ -1,0 +1,381 @@
+diff --git a/bsd/dev/sweet_ufs.c b/bsd/dev/sweet_ufs.c
+index cac1470..b8f4f23 100644
+--- a/bsd/dev/sweet_ufs.c
++++ b/bsd/dev/sweet_ufs.c
+@@ -728,6 +728,69 @@ sweet_ufs_init(void)
+ 	return 0;
+ }
+ 
++/*
++ * Raw diagnostic write for panic/breadcrumb sink. Writes exactly one 4K block
++ * to an absolute UFS LBA. Restricted to the NAD_REFER scratch partition
++ * (sda23, LBA 1318528, 256 blocks) so it cannot touch USERDATA/BOOT/etc.
++ * Best-effort: returns errno, never panics.
++ */
++#define SWEET_UFS_DIAG_LBA   1318528ULL
++#define SWEET_UFS_DIAG_BLKS  256ULL
++
++int
++sweet_ufs_early_init(void)
++{
++	if (su.ready) {
++		return 0;
++	}
++	return sweet_ufs_init();
++}
++
++bool
++sweet_ufs_ready(void)
++{
++	return su.ready;
++}
++
++int
++sweet_ufs_raw_write(uint64_t lba, const void *buf, uint32_t blocks)
++{
++	uint32_t i;
++
++	if (!su.ready || buf == NULL || blocks == 0) {
++		return ENXIO;
++	}
++	if (lba < SWEET_UFS_DIAG_LBA ||
++	    lba + blocks > SWEET_UFS_DIAG_LBA + SWEET_UFS_DIAG_BLKS ||
++	    blocks > BOUNCE_SIZE / UFS_BLOCK) {
++		return EINVAL;
++	}
++	/* Panic-safe best effort: avoid sleeping lock if contended. */
++	if (!lck_mtx_try_lock(&sweet_ufs_lock)) {
++		return EBUSY;
++	}
++	for (i = 0; i < blocks; i++) {
++		uint8_t cdb[10] = {
++			0x2a, 0,
++			(uint8_t)((lba + i) >> 24), (uint8_t)((lba + i) >> 16),
++			(uint8_t)((lba + i) >> 8), (uint8_t)(lba + i),
++			0, 0, 1, 0
++		};
++		memcpy((void *)(su.dma + DMA_BOUNCE),
++		    (const uint8_t *)buf + (size_t)i * UFS_BLOCK, UFS_BLOCK);
++		if (su.cache) {
++			dma_clean(DMA_BOUNCE, UFS_BLOCK);
++			__builtin_arm_dsb(0xf);
++		}
++		if (ufs_scsi(cdb, sizeof(cdb), UFS_BLOCK, true) != 0) {
++			lck_mtx_unlock(&sweet_ufs_lock);
++			return EIO;
++		}
++	}
++	lck_mtx_unlock(&sweet_ufs_lock);
++	return 0;
++}
++
+ /*
+  * Persistent console log ("sweetlog"). Filming the phone screen is the only
+  * other way to see the console, so every character that reaches the
+diff --git a/bsd/kern/bsd_init.c b/bsd/kern/bsd_init.c
+index f88878f..d29c769 100644
+--- a/bsd/kern/bsd_init.c
++++ b/bsd/kern/bsd_init.c
+@@ -691,6 +691,13 @@ bsd_init(void)
+ 	bsd_init_kprintf("calling vfsinit\n");
+ 	vfsinit();
+ 
++#if defined(ARM64_BOARD_CONFIG_A5XELTE)
++	/* Bring UFS up early so the disk panic/console sink is live before AMFI exec. */
++	extern int sweet_ufs_early_init(void);
++	int ufs_early_error = sweet_ufs_early_init();
++	printf("A5 early UFS init: %d\n", ufs_early_error);
++#endif
++
+ #if defined(ARM64_BOARD_CONFIG_SWEET) || defined(ARM64_BOARD_CONFIG_A5XELTE)
+ 	/* Built-in AMFI/Sandbox policy (bsd/kern/sweet_amfi.c). */
+ 	extern void sweet_amfi_policy_register(void);
+diff --git a/osfmk/console/serial_console.c b/osfmk/console/serial_console.c
+index fd68bed..b3803fc 100644
+--- a/osfmk/console/serial_console.c
++++ b/osfmk/console/serial_console.c
+@@ -355,6 +355,11 @@ _cnputs(char *c, int size, bool poll)
+ #if defined(ARM64_BOARD_CONFIG_SWEET) || defined(ARM64_BOARD_CONFIG_A5XELTE)
+ 	sweet_log_append(c, size);
+ #endif
++#if defined(ARM64_BOARD_CONFIG_A5XELTE)
++	/* Also mirror console to the disk ring for post-panic pull from TWRP. */
++	extern void sweet_klog_write(const char *, int);
++	sweet_klog_write(c, size);
++#endif
+ #if defined(ARM64_BOARD_CONFIG_A5XELTE)
+ 	a5xelte_log_append(c, size);
+ #endif
+diff --git a/osfmk/kern/debug.c b/osfmk/kern/debug.c
+index 437adb1..5b39dd0 100644
+--- a/osfmk/kern/debug.c
++++ b/osfmk/kern/debug.c
+@@ -1072,6 +1072,27 @@ panic_trap_to_debugger(const char *panic_format_str, va_list *panic_args, unsign
+ {
+ #pragma clang diagnostic pop
+ 
++#if defined(ARM64_BOARD_CONFIG_A5XELTE)
++	{
++		extern void sweet_klog_write(const char *, int);
++		char buf[384];
++		va_list cp;
++		sweet_klog_write("\n*** XNU PANIC ***\n", 18);
++		if (panic_format_str && panic_args) {
++			va_copy(cp, *panic_args);
++			int n = vsnprintf(buf, sizeof(buf), panic_format_str, cp);
++			va_end(cp);
++			if (n > 0) {
++				if (n >= (int)sizeof(buf)) n = (int)sizeof(buf) - 1;
++				sweet_klog_write(buf, n);
++				sweet_klog_write("\n", 1);
++			}
++		}
++		/* Flush a disk breadcrumb record; sweet_klog_write flushes on \n. */
++		sweet_klog_write("[panic-trap]\n", 13);
++	}
++#endif
++
+ #if defined(SWEET)
+ 	/* No CPU/thread/debugger state is required for this first panic copy. */
+ 	sweet_early_panic(panic_format_str, panic_args);
+diff --git a/osfmk/kern/printf.c b/osfmk/kern/printf.c
+index e44008f..b455ffa 100644
+--- a/osfmk/kern/printf.c
++++ b/osfmk/kern/printf.c
+@@ -953,6 +953,25 @@ paniclog_append_noflush(const char *fmt, ...)
+ {
+ 	va_list listp;
+ 
++#if defined(ARM64_BOARD_CONFIG_A5XELTE)
++	va_start(listp, fmt);
++	{
++		extern void sweet_klog_write(const char *, int);
++		extern int vsnprintf(char *, size_t, const char *, va_list);
++		char buf[256];
++		va_list cp;
++		va_copy(cp, listp);
++		int n = vsnprintf(buf, sizeof(buf), fmt, cp);
++		va_end(cp);
++		if (n > 0) {
++			if (n >= (int)sizeof(buf)) n = (int)sizeof(buf) - 1;
++			sweet_klog_write(buf, n);
++		}
++	}
++	_doprnt_log(fmt, &listp, consdebug_putc_unbuffered, 16);
++	va_end(listp);
++	return 0;
++#endif
+ 	va_start(listp, fmt);
+ 	_doprnt_log(fmt, &listp, consdebug_putc_unbuffered, 16);
+ 	va_end(listp);
+diff --git a/pexpert/arm/pe_serial.c b/pexpert/arm/pe_serial.c
+index 1966bdd..4138e1f 100644
+--- a/pexpert/arm/pe_serial.c
++++ b/pexpert/arm/pe_serial.c
+@@ -723,57 +723,177 @@ static uint32_t fbcon_cols, fbcon_rows, fbcon_col, fbcon_row;
+ 
+ #if defined(DREAMLTE)
+ /*
+- * Copy of the console in TWRP's ramoops pmsg zone, in persistent_ram
+- * format (sig "DBGC", start, size, ring data), appended to the loader's
+- * text there. After a forced reboot TWRP shows loader + kernel log as
+- * /sys/fs/pstore/pmsg-ramoops-0. (The dump zone survives too but this
+- * TWRP does not expose it; the console zone header sits on RAM cells that
+- * lose the same bits on every forced reboot.)
++ * Persistent console/panic mirror:
++ *  1) RAM klog header (A5_KLOG_PHYS), readable from TWRP pstore when present.
++ *  2) Raw disk ring on NAD_REFER (sda23, 1 MiB, LBA 1318528, 256 x 4K):
++ *     block 0 header magic "XNKL", version, write index, sequence, marker;
++ *     blocks 1..255 are NUL-padded text records.
++ *  Pull with: dd if=/dev/block/sda23 bs=4096 count=256
+  */
+ #define KLOG_CAP        (A5_KLOG_SIZE - 12)
++#define KLOG_PMSG_PHYS  0x92004000u
++#define KLOG_PMSG_SIZE  0x4000u
++#define KLOG_PMSG_CAP   (KLOG_PMSG_SIZE)
++#define KLOG_DISK_LBA   1318528ULL
++#define KLOG_DISK_BLKS  256u
++#define KLOG_DISK_DATA  (KLOG_DISK_BLKS - 1u)
++#define KLOG_DISK_MAGIC 0x4c4b4e58u /* XNKL */
+ static volatile uint32_t *klog_hdr;
+ static volatile uint8_t *klog_data;
+ static uint32_t klog_start, klog_size;
++static volatile uint8_t *klog_pmsg_data;
++static uint32_t klog_pmsg_off;
++static int klog_inited;
++static uint32_t klog_disk_write;
++static uint32_t klog_disk_seq;
++static char klog_disk_buf[4096];
++static uint32_t klog_disk_len;
++static int klog_disk_ready;
++static int klog_disk_error;
++
++extern int sweet_ufs_raw_write(uint64_t lba, const void *buf, uint32_t blocks);
++extern bool sweet_ufs_ready(void);
++
+ static void klog_putc(uint8_t c);
+ 
+ static void
+-klog_init(void)
++klog_init_one(volatile uint32_t *hdr, volatile uint8_t **datap,
++    uint32_t *startp, uint32_t *sizep, uint32_t cap, bool append)
+ {
+-	klog_hdr = (volatile uint32_t *)ml_io_map(A5_KLOG_PHYS, A5_KLOG_SIZE);
+-	if (klog_hdr == NULL) {
+-		return;
++	volatile uint8_t *data = (volatile uint8_t *)(hdr + 3);
++	*datap = data;
++	if (append && hdr[0] == 0x43474244u && hdr[1] == hdr[2] && hdr[2] < cap) {
++		*startp = *sizep = hdr[2];
++	} else {
++		hdr[0] = 0x43474244u;
++		hdr[1] = 0;
++		hdr[2] = 0;
++		*startp = 0;
++		*sizep = 0;
+ 	}
+-	klog_data = (volatile uint8_t *)(klog_hdr + 3);
+-	/* Continue after the loader's text if its header is sane. */
+-	if (klog_hdr[0] == 0x43474244u && klog_hdr[1] == klog_hdr[2] &&
+-	    klog_hdr[2] < KLOG_CAP - 0x10000) {
+-		klog_start = klog_size = klog_hdr[2];
++}
++
++static void
++klog_disk_write_header(void)
++{
++	uint32_t hdr[128];
++	unsigned i;
++
++	if (klog_disk_error) return;
++	for (i = 0; i < 128; i++) hdr[i] = 0;
++	hdr[0] = KLOG_DISK_MAGIC;
++	hdr[1] = 1;
++	hdr[2] = klog_disk_write;
++	hdr[3] = klog_disk_seq;
++	hdr[4] = 0x5344524du; /* SDRM */
++	if (sweet_ufs_raw_write(KLOG_DISK_LBA, hdr, 1) != 0)
++		klog_disk_error = 1;
++}
++
++static void
++klog_disk_flush(void)
++{
++	uint32_t slot;
++
++	if (klog_disk_error || klog_disk_len == 0) { klog_disk_len = 0; return; }
++	while (klog_disk_len < sizeof(klog_disk_buf))
++		klog_disk_buf[klog_disk_len++] = 0;
++	slot = 1u + (klog_disk_write % KLOG_DISK_DATA);
++	if (sweet_ufs_raw_write(KLOG_DISK_LBA + slot, klog_disk_buf, 1) == 0) {
++		klog_disk_write++;
++		klog_disk_seq++;
++		klog_disk_write_header();
+ 	} else {
+-		klog_hdr[0] = 0x43474244u;
+-		klog_start = klog_size = 0;
++		klog_disk_error = 1;
+ 	}
+-	const char *banner = "\n--- XNU console ---\n";
+-	for (; *banner; banner++) {
+-		klog_putc((uint8_t)*banner);
++	klog_disk_len = 0;
++}
++
++static void
++klog_disk_maybe_init(void)
++{
++	const char *m;
++
++	if (klog_disk_ready || klog_disk_error) return;
++	if (!sweet_ufs_ready()) return;
++	klog_disk_ready = 1;
++	klog_disk_write = 0;
++	klog_disk_seq = 0;
++	klog_disk_len = 0;
++	klog_disk_write_header();
++	m = "\n--- XNUKLOG DISK BOOT ---\n";
++	for (; *m; m++) {
++		if (klog_disk_len < sizeof(klog_disk_buf) - 1)
++			klog_disk_buf[klog_disk_len++] = *m;
+ 	}
++	klog_disk_flush();
+ }
+ 
+ static void
+-klog_putc(uint8_t c)
++klog_disk_putc(uint8_t c)
++{
++	if (klog_disk_error) return;
++	if (!klog_disk_ready) klog_disk_maybe_init();
++	if (!klog_disk_ready || klog_disk_error) return;
++	if (klog_disk_len < sizeof(klog_disk_buf) - 1)
++		klog_disk_buf[klog_disk_len++] = (char)c;
++	if (c == '\n' || klog_disk_len >= sizeof(klog_disk_buf) - 1)
++		klog_disk_flush();
++}
++
++static void
++klog_init(void)
+ {
+-	if (klog_data == NULL) {
+-		return;
++	if (klog_inited) return;
++	klog_inited = 1;
++	klog_hdr = (volatile uint32_t *)ml_io_map(A5_KLOG_PHYS, A5_KLOG_SIZE);
++	if (klog_hdr != NULL)
++		klog_init_one(klog_hdr, &klog_data, &klog_start, &klog_size, KLOG_CAP, true);
++	klog_pmsg_data = (volatile uint8_t *)ml_io_map(KLOG_PMSG_PHYS, KLOG_PMSG_SIZE);
++	klog_pmsg_off = 0;
++	if (klog_pmsg_data != NULL) {
++		const char *m = "XNUKLOG\n";
++		for (; *m; m++) { klog_pmsg_data[klog_pmsg_off++ % KLOG_PMSG_CAP] = (uint8_t)*m; }
+ 	}
+-	klog_data[klog_start] = c;
+-	klog_start = (klog_start + 1) % KLOG_CAP;
+-	if (klog_size < KLOG_CAP) {
+-		klog_size++;
++	klog_disk_maybe_init();
++}
++
++static void
++klog_putc_one(volatile uint8_t *data, volatile uint32_t *hdr,
++    uint32_t *startp, uint32_t *sizep, uint32_t cap, uint8_t c)
++{
++	if (data == NULL || hdr == NULL) return;
++	data[*startp] = c;
++	*startp = (*startp + 1) % cap;
++	if (*sizep < cap) (*sizep)++;
++	hdr[1] = *startp;
++	hdr[2] = *sizep;
++	__builtin_arm_dmb(0xf);
++}
++
++static void
++klog_putc(uint8_t c)
++{
++	if (!klog_inited) klog_init();
++	klog_putc_one(klog_data, klog_hdr, &klog_start, &klog_size, KLOG_CAP, c);
++	if (klog_pmsg_data != NULL) {
++		klog_pmsg_data[klog_pmsg_off % KLOG_PMSG_CAP] = c;
++		klog_pmsg_off = (klog_pmsg_off + 1) % KLOG_PMSG_CAP;
+ 	}
+-	klog_hdr[1] = klog_start;
+-	klog_hdr[2] = klog_size;
++	klog_disk_putc(c);
++}
++
++void
++sweet_klog_write(const char *s, int n)
++{
++	int i;
++
++	if (!klog_inited) klog_init();
++	for (i = 0; i < n; i++) klog_putc((uint8_t)s[i]);
+ }
+ #endif
+ 
++
+ static void
+ fbcon_clear_row(uint32_t row)
+ {
