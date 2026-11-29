@@ -1,4 +1,5 @@
 name: xnu
+# integration GPU/Metal + AMFI build check
 
 on:
   workflow_dispatch:
