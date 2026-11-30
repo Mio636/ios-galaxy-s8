@@ -1,0 +1,13 @@
+diff --git a/pexpert/gen/device_tree.c b/pexpert/gen/device_tree.c
+index d5b61da..b3e3b9b 100644
+--- a/pexpert/gen/device_tree.c
++++ b/pexpert/gen/device_tree.c
+@@ -62,7 +62,7 @@ static inline void
+ assert_in_dt_region(vm_offset_t const start, vm_offset_t const end, void const *p)
+ {
+ 	if ((vm_offset_t)p < start || (vm_offset_t)p > end) {
+-		panic("Device tree pointer outside of device tree region: pointer %p, DTEnd %lx", p, (unsigned long)DTEnd);
++		panic("Device tree pointer outside of device tree region: pointer %p, DTEnd %lx, start %p, end %p, lr %p", p, (unsigned long)DTEnd, (void *)start, (void *)end, __builtin_return_address(0));
+ 	}
+ }
+ #define ASSERT_IN_DT(p) assert_in_dt_region((vm_offset_t)DTRootNode, (vm_offset_t)DTEnd, (p))

@@ -28,6 +28,12 @@ DRAM_SIZE = 0x20000000
 DRAM_SIZE = int(__import__("os").environ.get("S8_DRAM_MIB", DRAM_SIZE >> 20)) << 20
 FB_PHYS, FB_W, FB_H = 0xcc000000, 1440, 2960
 TIMEBASE = 26000000
+# Keep the boot image reproducible.  This is the /chosen random-seed from the
+# v14 image, which is the last image that reached the klog path.  A fresh
+# os.urandom(64) on every rebuild made the staged and flashed v15 hashes differ.
+DREAMLTE_DT_SEED = bytes.fromhex(
+    '72aebaa1c1f1dbc3b358b47cdbd3964a34a2cfb2eaf592cc66a21c0f52f200f66'
+    '03b7f621789a4660ce9f6ee5ca930cb102cf6a5a2da1e76d81f0a43e0692552')
 
 
 def set_prop(node, name, value):
@@ -72,7 +78,7 @@ def cpu_node(logical):
 
 
 def build(canvas=(FB_W, FB_H)):
-    root = mkadt.build(seed=os.urandom(64), qemu=True)
+    root = mkadt.build(seed=DREAMLTE_DT_SEED, qemu=True)
     # The kernel's SweetPlatformExpert personality matches 'samsung,a5xelte'
     # (KernelConfigTables.cpp); without it IOKit panics "Unable to find driver
     # for this platform" (S8 boot 3). IONameMatch accepts any listed name.
