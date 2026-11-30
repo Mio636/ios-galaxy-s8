@@ -787,13 +787,21 @@ This section records the current work on branch `integrate/gpu-metal-amfi` (also
 - The same reference set flags `pmap_sync_page_attributes_phys()` truncating `ppnum_t` before the page shift; our `osfmk/arm/pmap/pmap.c` still has `flush_dcache((vm_offset_t)(pp << PAGE_SHIFT), ...)`, while `cache_sync_page()` already uses `ptoa(pp)`. This is a separate latent risk for the S8's high 2 GiB RAM bank and GPU buffers; it is not the cause of the current panic and is deliberately not mixed into this boot.
 - `NOTES.md` has been restored to donor-only history per `AGENTS.md`; this S8 record belongs here.
 
-### Next steps (after the user's break)
+### Boot 0146 (2026-11-29): launchd is alive
 
-1. Push patch `0146` to `s8-dreamlte` and wait for CI. Keep it separate from any `pmap_sync_page_attributes_phys()` change.
-2. Build BOOT with the same conservative GPU args plus `s8autotwrp=60 launchdsuffix=release`; flash only BOOT from TWRP and verify readback. No USERDATA write is needed.
-3. After the 60-second auto-return to TWRP, pull 1024 blocks from `sda26`, decode XNKL and raw XBKP, and interpret:
-   - `B24` + repeated `B25` and no `B26` means the kernel scheduler and launchd are alive; focus on SpringBoard/frame presentation and missing userland services.
-   - `B26-LAUNCHD-EXIT-NONZERO` means pid 1 exited; focus on the launchd exit reason, dyld/root dependencies and the `kern.exec_inject` default library path.
-   - No `B24`, or a panic marker, means re-check `load_init_program()`/`execve()` return handling.
-4. Only after process 1 is proven alive, verify GPU-present frame output with `sweetfb_gpu=1 s8gpu=1 s8g3d=455000` and pull/decode `sda26`/`sda27`. Do not merge the S9 port.
-5. Phone state at handoff: TWRP/recovery, last flashed BOOT SHA-256 `c5fb6141e2c7abca238307a1426d7df0b571f401b30cedca00c9ba93c718291f`. Do not flash again until the user asks.
+- Pushed `d3b7e6f` (patch `0146`) to `integrate/gpu-metal-amfi` and `s8-dreamlte`. CI `46345604659` succeeded. Kernel SHA-256 `248ea0fb68c53fefb9a52582f73aa33135b8776981ae8b0c5fd3ec6f71ec29cb`.
+- BOOT SHA-256 `9c2c83cb12c4e607a90bb028b8c61d21fb80e9d407a008b77b5cb78254e782d8` was built with the conservative GPU args plus `s8autotwrp=60 launchdsuffix=release`, flashed only to BOOT and verified by readback. The phone returned to TWRP normally.
+- Recovered `XBKP` sequence: `1 B05`, `8 B01`, `9 B02`, `10 B03`, `11 B04`, `12 B12`, `13 B13`, `14 B14`, `15 B15`, `16 B16`, `17 B18`, `18 B19`, `19 B20-LIPAP-ARGV-COPIED-64`, `20 B21`, `21 B22`, `22 B23`, `23 B24-BSDINIT-AFTER-LOAD-INIT`, `25 B25`, `26 B25`, `27 B25`, `28 B25`. There is no `B26` (pid 1 exit). Sequence gaps are dropped UFS try-lock writes.
+- The `XNKL` console ring is not a complete boot log: it has 234 writes and ends after `hfs: mounted iOSRoot` / root-not-authenticated warnings, with its tail consumed by repeated `S8 TOUCH: down id=7 x=0 y=0`. The authoritative boot log is the `SWEETLOG` ring at the end of USERDATA.
+- USERDATA `SWEETLOG` (`logs/sweetlog-liveness.txt`, flush #8, 2003 lines) proves a real userspace boot: `load_init_program: attempting /sbin/launchd`, dyld shared-cache mapping, `Darwin Bootstrapper Version 7.0.0`, all early boot tasks, `launchd logging initialized ... pid: 1`, `Early boot complete`, `exec SpringBoard`, `exec backboardd`, many daemons, five full-screen swaps and a successful GPU present. No SpringBoard/backboardd crash or launchd exit was recovered. The 60-second timeout cut the boot off while the UI was still coming up.
+- GPU present is working in-kernel: `S8 GPU: Mali-G71 ... -> GPU present on`, surface 2 mapped in slot 0, `S8 GPU: 1 frames presented by the GPU (1440x2960 stride 5888 at 0x100000000)`, then swaps 2-5 with no present-failure line. Frame 1 log is printed once and then only every 300 frames, so the single line does not mean only one frame was drawn.
+- The loader flip test still reports `FLIP WORKS=0`; that is a separate DECON/CRC probe result and is not proven to be the GUI blocker. Trigger handling matches Samsung's `decon_reg_set_trigger()` (`HW_TRIG_EN` bit 0, `HW_TRIG_MASK_DECON` bit 4).
+- **Current interpretation:** kernel exec and launchd are healthy; the remaining user-visible Apple logo is late/slow SpringBoard content or a panel-update issue. A 60-second auto-reboot is too short to decide. `locationd` repeatedly crashes and `Failed to open swap file 2` is logged, but neither stops SpringBoard/backboardd in the recovered log.
+
+### Next steps (immediate)
+
+1. Repack the **same verified kernel** with `s8autotwrp=300` (no CI, no source change) and flash only BOOT. Keep `launchdsuffix=release` and the conservative GPU args.
+2. Ask the user to photograph the screen at about 2 minutes if it is still on the Apple logo, and leave the phone alone until it returns to TWRP.
+3. Pull USERDATA and NAD_REFER after the 5-minute boot. Compare swap count, GPU frame count, SpringBoard/backboardd activity and any crash lines against the 60-second boot. If the UI appears, the stall was simply slow rendering; if it is still only the first frame, test CPU present (`sweetfb_gpu=0`) to separate the GPU blit from DECON scanout.
+4. Do not merge `syncmodz/ios-s9`. Keep any `pmap_sync_page_attributes_phys()` fix as a separate patch.
+5. Phone state at handoff: TWRP/recovery, last flashed BOOT SHA-256 `9c2c83cb12c4e607a90bb028b8c61d21fb80e9d407a008b77b5cb78254e782d8`.
