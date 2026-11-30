@@ -805,9 +805,18 @@ This section records the current work on branch `integrate/gpu-metal-amfi` (also
 - `s8noexec=vmd,bluetoothd,fairplayd.H2,nanotimekitcompaniond,locationd,WirelessRadioManagerd,CommCenterMobileHelper` was added as a boot-arg-only change (BOOT SHA-256 `3348f2be0ad13f6f45393b2f805539fe0a461c438ab1fbf6385a6704233a119e`, `s8autotwrp=180`). `logs/sweetlog-noexec.txt` shows **0** `locationd`/`WirelessRadioMan` crashes, 59 refused `locationd` execs and CPUs ~95 % idle, but swaps still stop at 5. The crash loop was CPU noise, not the UI blocker.
 - The log after swap 5 shows SpringBoard and backboardd alive but idle; the only later activity is launchd spawning daemons and refusing the noexec list. A kernel `SMP` sample at ~90 s shows backboardd/SpringBoard threads parked in normal waits, with no crash, abort or exception. The remaining question is why backboardd submits no further frame transactions.
 
-### Next step: CPU-present isolation (running)
+### Boot 0146c: CPU-present isolation
 
-- Same verified kernel, repacked with `sweetfb_gpu=0` (CPU `memcpy` present instead of the Mali blit), `s8gpu=1 s8g3d=455000`, the same `s8noexec` list and `s8autotwrp=120`. BOOT is being flashed and logs will be pulled into `logs/sweetlog-cpupresent.txt`.
-- User observation at the ~1-minute mark: the **Apple logo appeared late** rather than being frozen from boot. This means the panel/DECON path can update; the open issue is what content is being presented and why it stops after five swaps.
-- If the CPU-present log shows more than five swaps or a different visible screen, isolate the Mali blit. If it still stops at five with the Apple logo, focus on SpringBoard/backboardd content and the DECON base/trigger path.
+- BOOT SHA-256 `66544caa6e9b63c2631ad4b3d237577aab847c36076f4b0d440e2e5787c74615`, `sweetfb_gpu=0` (CPU `memcpy` present), `s8gpu=1 s8g3d=455000`, same `s8noexec` list, `s8autotwrp=120`.
+- `logs/sweetlog-cpupresent.txt` also stops at **5 swaps**, with 0 GPU-present lines and 0 present failures. Mali blit is therefore not the blocker; CPU and GPU present behave identically.
+- User observation at ~1 minute: the Apple logo **appeared late**, so DECON/panel scanout does update. The problem is what SpringBoard/backboardd present, not a frozen panel.
+- Symbolication of the built-in `SMP` sample (iOS 16.7.16 dyld cache extracted from the local IPSW with `ipsw extract --dyld --dyld-arch arm64`, shared-cache slide `0x1669c000`) shows:
+  - backboardd threads are idle in `_mach_msg2_trap`, `___CFRunLoopRun`, `CFRunLoopRunSpecific`.
+  - SpringBoard main thread t0 is in `___ulock_wait` <- `__os_unfair_lock_lock_slow`, with frames in LaunchServices `_LSContextInitCommon`, `-[LSApplicationRecord initWithBundleIdentifier:allowPlaceholder:error:]`, and ControlCenterServices `-[CCSModuleRepository _queue_filterModuleMetadataByAssociatedBundleAvailability:]`. SpringBoard is synchronously blocked in LaunchServices while initializing Control Center modules.
+- This is a userspace lock/LS-database stall, not a kernel, exec, AMFI, dyld or framebuffer fault.
+
+### Next step: sample `lsd` (running)
+
+- Same verified kernel/GPU-present args, boot-arg-only `sweetsample=lsd,SpringBoard,backboardd` plus the same `s8noexec` list and `s8autotwrp=150`; BOOT SHA-256 will be recorded when the build completes.
+- Goal: see whether `lsd` is deadlocked while SpringBoard waits on its LaunchServices database. No source change and no CI needed.
 - Do not merge `syncmodz/ios-s9`. Keep any `pmap_sync_page_attributes_phys()` fix as a separate patch.
