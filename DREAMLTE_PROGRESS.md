@@ -815,8 +815,18 @@ This section records the current work on branch `integrate/gpu-metal-amfi` (also
   - SpringBoard main thread t0 is in `___ulock_wait` <- `__os_unfair_lock_lock_slow`, with frames in LaunchServices `_LSContextInitCommon`, `-[LSApplicationRecord initWithBundleIdentifier:allowPlaceholder:error:]`, and ControlCenterServices `-[CCSModuleRepository _queue_filterModuleMetadataByAssociatedBundleAvailability:]`. SpringBoard is synchronously blocked in LaunchServices while initializing Control Center modules.
 - This is a userspace lock/LS-database stall, not a kernel, exec, AMFI, dyld or framebuffer fault.
 
-### Next step: sample `lsd` (running)
+### Boot 0146d: `lsd` sampled
 
-- Same verified kernel/GPU-present args, boot-arg-only `sweetsample=lsd,SpringBoard,backboardd` plus the same `s8noexec` list and `s8autotwrp=150`; BOOT SHA-256 will be recorded when the build completes.
-- Goal: see whether `lsd` is deadlocked while SpringBoard waits on its LaunchServices database. No source change and no CI needed.
+- BOOT SHA-256 `c7dbb9227e71ba915ea3d2dc88d97440ea70a62599ea86a54da00aa01f2343fa`, same kernel/GPU args and `s8noexec` list, plus `sweetsample=lsd,SpringBoard,backboardd` and `s8autotwrp=150`. `logs/sweetlog-lsdsample.txt` also stops at 4–5 swaps with no crashes.
+- Symbolicated with the same iOS 16.7.16 dyld cache at shared-cache slide `0x5324c000`:
+  - `lsd` t0 is blocked in `_kevent_id` <- `_dispatch_sync_f_slow`, called from `-[LSInstallProgressService performJournalRecovery]` via `+[LSInstallProgressService beginListening]` inside `__LSServerMain`.
+  - `lsd` t3 is in `_semaphore_wait_trap` under MobileGestalt calls from `InstalledContentLibrary` `+[MIInstallationIdentity installationIdentityForBundle:settingIfNotSet:error:]` and `-[MIInstalledInfoGatherer _populatePlaceholderRecordValues:signingInfo:]`.
+  - `lsd` t4/t7 are in `__dispatch_group_wait_slow` under `-[LSDatabaseBlockingFetchClient getServerStoreBlockingWithCompletionHandler:]` and the marker `___LAUNCH_SERVICES_CLIENTS_ARE_WAITING_FOR_THE_DATABASE_TO_FINISH_SEEDING__`.
+  - SpringBoard t0 remains in `__os_unfair_lock_lock_slow` under `_LSContextInitCommon` / `-[LSApplicationRecord initWithBundleIdentifier:allowPlaceholder:error:]` / ControlCenterServices module filtering.
+- Conclusion: SpringBoard is not deadlocked on its own lock; it is waiting for `lsd`, and `lsd` is waiting for its own LaunchServices journal-recovery/database-seeding work. This is the first concrete userspace blocker after five swaps.
+
+### Next step: no-`lsd` bypass (running)
+
+- Same verified kernel/GPU args, boot-arg-only `s8noexec=lsd,...` added to the existing suppression list, `s8autotwrp=150`. Logs will land in `logs/sweetlog-nolsd.txt`.
+- Goal: make SpringBoard's LS query fail fast instead of waiting for a deadlocked `lsd`. If the UI advances past five swaps, seed a valid LaunchServices database or permanently suppress the broken journal-recovery path. No source change and no CI needed for this test.
 - Do not merge `syncmodz/ios-s9`. Keep any `pmap_sync_page_attributes_phys()` fix as a separate patch.
