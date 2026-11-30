@@ -1,0 +1,47 @@
+diff -ruN ./bsd/kern/kern_exec.c ../loadinit-b/bsd/kern/kern_exec.c
+--- a/bsd/kern/kern_exec.c	2026-11-29 19:15:30.712838088 -0500
++++ b/bsd/kern/kern_exec.c	2026-11-29 19:15:30.736820363 -0500
+@@ -6948,6 +6948,8 @@
+  * 3		2		NA		/usr/appleinternal/sbin/launchd.development
+  * 4		3		1		/sbin/launchd
+  */
++extern void sweet_bkpt_raw(const char *);
++
+ void
+ load_init_program(proc_t p)
+ {
+@@ -6956,14 +6958,25 @@
+ 	vm_map_t map = current_map();
+ 	mach_vm_offset_t scratch_addr = 0;
+ 	mach_vm_size_t map_page_size = vm_map_page_size(map);
++	sweet_bkpt_raw("B12-LOADINIT-MAP-PAGE-SIZE");
+ 
+ 	(void) mach_vm_allocate_kernel(map, &scratch_addr, map_page_size, VM_FLAGS_ANYWHERE, VM_KERN_MEMORY_NONE);
++	sweet_bkpt_raw("B13-LOADINIT-VM-ALLOC");
+ #if CONFIG_MEMORYSTATUS
+-	(void) memorystatus_init_at_boot_snapshot();
++	{
++		uint32_t s8memstat = 0;
++		PE_parse_boot_argn("s8memstat", &s8memstat, sizeof(s8memstat));
++		sweet_bkpt_raw("B14-MEMSTATUS-DECISION");
++		if (s8memstat) {
++			(void) memorystatus_init_at_boot_snapshot();
++		}
++		sweet_bkpt_raw("B15-MEMSTATUS-DONE");
++	}
+ #endif /* CONFIG_MEMORYSTATUS */
+ 
+ #if DEBUG || DEVELOPMENT
+ 	/* Check for boot-arg suffix first */
++	sweet_bkpt_raw("B16-BEFORE-SUFFIX-PARSE");
+ 	char launchd_suffix[64];
+ 	if (PE_parse_boot_argn("launchdsuffix", launchd_suffix, sizeof(launchd_suffix))) {
+ 		char launchd_path[128];
+@@ -6994,6 +7007,7 @@
+ #endif
+ 
+ 	error = ENOENT;
++	sweet_bkpt_raw("B17-BEFORE-ATTEMPT-PRINTF");
+ 	for (i = 0; i < sizeof(init_programs) / sizeof(init_programs[0]); i++) {
+ 		printf("load_init_program: attempting to load %s\n", init_programs[i]);
+ 		error = load_init_program_at_path(p, (user_addr_t)scratch_addr, init_programs[i]);

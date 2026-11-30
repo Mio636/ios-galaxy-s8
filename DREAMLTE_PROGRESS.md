@@ -771,6 +771,7 @@ This section records the current work on branch `integrate/gpu-metal-amfi` (also
 - CI `46323845823` (`d8199c6`, patch `0140`) succeeded. Kernel SHA-256 `f4475ab7f432c5b85efb1ac3bc30f09fa8723c57cb8dd513f254b7831d2a1981`; all `B01`…`B11` tags, `_sweet_bkpt_raw`, the AMFI hook symbols and the GPU/XNKL markers are present. BOOT `s8-ios-boot-integrated-rawbkpt-autotwrp.img` SHA-256 `479e03741198612bb552fd44440a17f6c766a200fe8935121eb5d4efcff03977` was flashed and verified with `s8autotwrp=300`.
 - That boot produced **no `XBKP` records at all**. Cause found: `sweet_ufs_raw_write()` range-checks every LBA against `SWEET_UFS_DIAG_LBA + SWEET_UFS_DIAG_BLKS`, and patch `0138` set that limit to only 256 blocks. The breadcrumb area at LBA `2126208 + 512` was therefore rejected with `EINVAL` and silently dropped. The old `DREAMLTE BKPT:` line still visible in the ring is stale data from a previous boot: this boot wrote only 232 of 255 slots, so the remaining slots were never overwritten. Patch `0141-dreamlte-expand-diag-lba-range.patch` raises `SWEET_UFS_DIAG_BLKS` to 1024, still entirely inside NAD_REFER.
 - CI `46325587816` (`8bd297f`, patch `0141`) succeeded. Kernel SHA-256 `57e8f2303e08a5c3a933257ea6995feda50754c6ed9936a96dfe901556319f28`; BOOT `s8-ios-boot-integrated-diaglba-autotwrp.img` SHA-256 `7d3ea367ffb892b7bae338392d573d98103c8e049cb41d502999ef8105e59fbe` was flashed and verified with `s8autotwrp=300`.
+- **Exact stall identified:** the recovered XBKP records are `1 B05-BSD-AST-LAUNCH`, `4 B01-BSDINIT-ENTERED`, `5 B02-VM-INIT-BEFORE-LAUNCHD`, `6 B08-SERIAL-KEYBOARD-DONE`, `7 B09-VM-PAGEQ-DONE`, `8 B10-VM-FREE-DELAYED-DONE`, `9 B11-ENTER-VM-PAGEOUT`, `10 B03-DREAMLTE-LATE`, `11 B04-CALL-LOAD-INIT`. Sequence numbers 2 and 3 (`B06-BSD-INIT-RETURNED`, `B07-KDEBUG-FREED`) were dropped by an early UFS try-lock failure, but all later records succeeded. There is no `load_init_program: attempting` line, so `load_init_program()` is entered and stalls before its first printf. Patch `0142` adds `B12`…`B17` inside that function and gates `memorystatus_init_at_boot_snapshot()` behind a new `s8memstat=1` boot arg (default off) because that call can take VM/zone locks from `bsd_ast` context.
 
 ### Current code fix (pending rebuild)
 
@@ -781,7 +782,7 @@ This section records the current work on branch `integrate/gpu-metal-amfi` (also
 
 ### Next steps
 
-1. Push patch `0141` to `s8-dreamlte` and wait for CI success.
+1. Push patch `0142` to `s8-dreamlte` and wait for CI success.
 2. Download the kernel artifact, verify the `XBKP` writer and AMFI markers, then build a BOOT with the conservative GPU args plus `s8autotwrp=300`.
 3. With the phone in TWRP, flash only BOOT and verify readback.
 4. Boot, wait at least five minutes, return to TWRP, then pull 1024 blocks from `sda26` and decode both the XNKL ring and the raw `XBKP` records. The last tag identifies the exact stall point.
