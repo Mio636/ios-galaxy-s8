@@ -1,12 +1,21 @@
 diff --git a/iokit/Kernel/arm/SweetFramebuffer.cpp b/iokit/Kernel/arm/SweetFramebuffer.cpp
-index 4013bde..e2fd5dc 100644
+index 4013bde..44bd34f 100644
 --- a/iokit/Kernel/arm/SweetFramebuffer.cpp
 +++ b/iokit/Kernel/arm/SweetFramebuffer.cpp
-@@ -300,8 +300,12 @@ AppleCLCD::start(IOService *provider)
+@@ -217,6 +217,9 @@ sweet_fb_echo_loader(void)
+ 
+ static void s8gpu_init(void);
+ static void s8gpu_publish_metal(IOService *provider);
++#if defined(DREAMLTE)
++extern "C" void sweet_bkpt_raw(const char *);
++#endif
+ 
+ bool
+ AppleCLCD::start(IOService *provider)
+@@ -300,8 +303,11 @@ AppleCLCD::start(IOService *provider)
  	fVsync->setTimeoutUS(SWEET_FB_VSYNC_US);
  
  #if defined(DREAMLTE)
-+	extern "C" void sweet_bkpt_raw(const char *);
 +	sweet_bkpt_raw("B26-BEFORE-GPU-INIT");
  	s8gpu_init();
 +	sweet_bkpt_raw("B27-AFTER-GPU-INIT");
