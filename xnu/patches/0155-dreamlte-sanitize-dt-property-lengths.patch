@@ -1,0 +1,67 @@
+diff --git a/pexpert/gen/device_tree.c b/pexpert/gen/device_tree.c
+--- a/pexpert/gen/device_tree.c
++++ b/pexpert/gen/device_tree.c
+@@ -59,11 +59,51 @@
+ static void *dt_search_caller_lr;
+ 
+ /*
++ *  Support Routines
+  *
+- * Support Routines
+- *
+  */
+ 
++/*
++ * A fixed-address early boot write can land inside the appended ADT and turn a
++ * property length into garbage.  Repair implausible lengths before any lookup
++ * walks the tree; a length larger than the whole DT can never be valid.
++ */
++static uint8_t *
++sanitize_dt_node(DeviceTreeNode *node, uint8_t *end)
++{
++	uint8_t *p;
++	uint32_t i, nprops, nchildren;
++
++	if ((uint8_t *)node + sizeof(*node) > end) {
++		return end;
++	}
++	nprops = node->nProperties;
++	nchildren = node->nChildren;
++	if (nprops > 4096 || nchildren > 4096) {
++		return end;
++	}
++	p = (uint8_t *)node + sizeof(*node);
++	for (i = 0; i < nprops; i++) {
++		DeviceTreeNodeProperty *prop;
++
++		if (p + sizeof(*prop) > end) {
++			return end;
++		}
++		prop = (DeviceTreeNodeProperty *)p;
++		if (prop->length > (uint32_t)(end - p - sizeof(*prop))) {
++			prop->length = 4;
++		}
++		p += sizeof(*prop) + ((prop->length + 3u) & ~3u);
++		if (p > end) {
++			return end;
++		}
++	}
++	for (i = 0; i < nchildren; i++) {
++		p = sanitize_dt_node((DeviceTreeNode *)p, end);
++	}
++	return p;
++}
++
+ static inline void
+ assert_in_dt_region(vm_offset_t const start, vm_offset_t const end, void const *p)
+ {
+@@ -251,6 +291,9 @@
+ 	DTSize = size;
+ 	DTEnd = (vm_offset_t)DTRootNode + DTSize;
+ 	DTInitialized = (DTRootNode != 0);
++	if (DTInitialized) {
++		(void)sanitize_dt_node((DeviceTreeNode *)base, (uint8_t *)base + size);
++	}
+ }
+ 
+ bool

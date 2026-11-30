@@ -144,7 +144,7 @@ def adt_dram(adt_blob):
             struct.unpack('<Q', chosen.prop('dram-size'))[0])
 
 
-def build(kernel_path, adt_path, cmdline, ramdisk_path=None, overlay_path=None):
+def build(kernel_path, adt_path, cmdline, ramdisk_path=None, overlay_path=None, pad_adt=0):
     buf = bytearray(open(kernel_path, 'rb').read())
     m = parse_macho(buf)
     nfix = apply_chained_fixups(buf, m)
@@ -181,6 +181,11 @@ def build(kernel_path, adt_path, cmdline, ramdisk_path=None, overlay_path=None):
         pieces.append((ov_va, ov_size, image))
         adt_blob = add_ramdisk_to_adt(adt_blob, ov_pa, len(image), 'S8Overlay')
         overlay = (hex(ov_pa), hex(len(image)))
+    if pad_adt:
+        pad_size = (pad_adt + PAGE - 1) & ~(PAGE - 1)
+        pad_va = kernel_end
+        pieces.append((pad_va, pad_size, b'\0' * pad_size))
+        kernel_end = pad_va + pad_size
 
     hdr_size = SEG_TABLE + 32 * len(pieces)
     out = bytearray(hdr_size)
@@ -213,8 +218,10 @@ if __name__ == '__main__':
     ap.add_argument('--cmdline', default='debug=0xc serial=3 cpus=1 keepsyms=1')
     ap.add_argument('--ramdisk', help='root image for md0 (boot with rd=md0)')
     ap.add_argument('--overlay', help='S8OVL1 archive written to the root before launchd')
+    ap.add_argument('--pad-adt', type=lambda x: int(x, 0), default=0,
+                    help='insert padding before the ADT to move it away from fixed-address writes')
     a = ap.parse_args()
-    blob, info = build(a.kernel, a.adt, a.cmdline, a.ramdisk, a.overlay)
+    blob, info = build(a.kernel, a.adt, a.cmdline, a.ramdisk, a.overlay, a.pad_adt)
     open(a.out, 'wb').write(blob)
     for k, v in info.items():
         if k != 'segs':
