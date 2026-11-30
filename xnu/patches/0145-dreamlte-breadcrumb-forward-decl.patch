@@ -1,0 +1,12 @@
+diff -ruN ./bsd/kern/kern_exec.c ../bkptdecl-b/bsd/kern/kern_exec.c
+--- a/bsd/kern/kern_exec.c	2026-11-29 19:58:32.814719397 -0500
++++ b/bsd/kern/kern_exec.c	2026-11-29 19:58:32.834044934 -0500
+@@ -6826,6 +6826,8 @@
+  *		word width of the kernel. Once the self-exec completes, the
+  *		initproc might be different.
+  */
++extern void sweet_bkpt_raw(const char *);
++
+ static int
+ load_init_program_at_path(proc_t p, user_addr_t scratch_addr, const char* path)
+ {
