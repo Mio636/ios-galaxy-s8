@@ -798,10 +798,16 @@ This section records the current work on branch `integrate/gpu-metal-amfi` (also
 - The loader flip test still reports `FLIP WORKS=0`; that is a separate DECON/CRC probe result and is not proven to be the GUI blocker. Trigger handling matches Samsung's `decon_reg_set_trigger()` (`HW_TRIG_EN` bit 0, `HW_TRIG_MASK_DECON` bit 4).
 - **Current interpretation:** kernel exec and launchd are healthy; the remaining user-visible Apple logo is late/slow SpringBoard content or a panel-update issue. A 60-second auto-reboot is too short to decide. `locationd` repeatedly crashes and `Failed to open swap file 2` is logged, but neither stops SpringBoard/backboardd in the recovered log.
 
-### Next steps (immediate)
+### Boot 0146b: 300 s control and `s8noexec`
 
-1. Repack the **same verified kernel** with `s8autotwrp=300` (no CI, no source change) and flash only BOOT. Keep `launchdsuffix=release` and the conservative GPU args.
-2. Ask the user to photograph the screen at about 2 minutes if it is still on the Apple logo, and leave the phone alone until it returns to TWRP.
-3. Pull USERDATA and NAD_REFER after the 5-minute boot. Compare swap count, GPU frame count, SpringBoard/backboardd activity and any crash lines against the 60-second boot. If the UI appears, the stall was simply slow rendering; if it is still only the first frame, test CPU present (`sweetfb_gpu=0`) to separate the GPU blit from DECON scanout.
-4. Do not merge `syncmodz/ios-s9`. Keep any `pmap_sync_page_attributes_phys()` fix as a separate patch.
-5. Phone state at handoff: TWRP/recovery, last flashed BOOT SHA-256 `9c2c83cb12c4e607a90bb028b8c61d21fb80e9d407a008b77b5cb78254e782d8`.
+- Repacked the same verified kernel with `s8autotwrp=300`; BOOT SHA-256 `0f23d35442f46ef0bd1057043bf5817d7b3bbe4c72eb7e7590c25f9cc2d3db00`. The phone returned to TWRP after the timer, not a panic.
+- `logs/sweetlog-liveness300.txt` (3705 lines) vs the 60 s run: swaps stay at 5 and GPU present logs stay at 1; there are **308** `CRASH locationd` lines and 16 `CRASH WirelessRadioMan` lines. `S8LOAD` samples show the crash loop consuming CPU. This proved the extra time alone does not advance the UI.
+- `s8noexec=vmd,bluetoothd,fairplayd.H2,nanotimekitcompaniond,locationd,WirelessRadioManagerd,CommCenterMobileHelper` was added as a boot-arg-only change (BOOT SHA-256 `3348f2be0ad13f6f45393b2f805539fe0a461c438ab1fbf6385a6704233a119e`, `s8autotwrp=180`). `logs/sweetlog-noexec.txt` shows **0** `locationd`/`WirelessRadioMan` crashes, 59 refused `locationd` execs and CPUs ~95 % idle, but swaps still stop at 5. The crash loop was CPU noise, not the UI blocker.
+- The log after swap 5 shows SpringBoard and backboardd alive but idle; the only later activity is launchd spawning daemons and refusing the noexec list. A kernel `SMP` sample at ~90 s shows backboardd/SpringBoard threads parked in normal waits, with no crash, abort or exception. The remaining question is why backboardd submits no further frame transactions.
+
+### Next step: CPU-present isolation (running)
+
+- Same verified kernel, repacked with `sweetfb_gpu=0` (CPU `memcpy` present instead of the Mali blit), `s8gpu=1 s8g3d=455000`, the same `s8noexec` list and `s8autotwrp=120`. BOOT is being flashed and logs will be pulled into `logs/sweetlog-cpupresent.txt`.
+- User observation at the ~1-minute mark: the **Apple logo appeared late** rather than being frozen from boot. This means the panel/DECON path can update; the open issue is what content is being presented and why it stops after five swaps.
+- If the CPU-present log shows more than five swaps or a different visible screen, isolate the Mali blit. If it still stops at five with the Apple logo, focus on SpringBoard/backboardd content and the DECON base/trigger path.
+- Do not merge `syncmodz/ios-s9`. Keep any `pmap_sync_page_attributes_phys()` fix as a separate patch.
