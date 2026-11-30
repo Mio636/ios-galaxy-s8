@@ -1,0 +1,27 @@
+diff --git a/pexpert/arm/pe_serial.c b/pexpert/arm/pe_serial.c
+index a848b74..c25b789 100644
+--- a/pexpert/arm/pe_serial.c
++++ b/pexpert/arm/pe_serial.c
+@@ -756,6 +756,7 @@ static int klog_disk_error;
+ 
+ extern int sweet_ufs_raw_write(uint64_t lba, const void *buf, uint32_t blocks);
+ extern bool sweet_ufs_ready(void);
++extern vm_offset_t virtual_space_start;
+ 
+ static void klog_putc(uint8_t c);
+ 
+@@ -848,6 +849,14 @@ static void
+ klog_init(void)
+ {
+ 	if (klog_inited) return;
++	/* Early serial init runs before pmap_bootstrap().  io_map() would then
++	 * allocate the klog at virtual address 0 and panic in pmap_map_bd().
++	 * Leave klog_inited clear so the first log write after pmap_bootstrap()
++	 * retries the mapping. */
++	if (virtual_space_start == 0) {
++		klog_inited = 0;
++		return;
++	}
+ 	klog_inited = 1;
+ 	klog_hdr = (volatile uint32_t *)ml_io_map(A5_KLOG_PHYS, A5_KLOG_SIZE);
+ 	if (klog_hdr != NULL)
