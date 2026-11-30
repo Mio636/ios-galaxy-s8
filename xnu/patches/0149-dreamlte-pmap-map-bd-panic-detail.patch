@@ -1,0 +1,15 @@
+diff --git a/osfmk/arm/pmap/pmap.c b/osfmk/arm/pmap/pmap.c
+index 00568d3..c0e0390 100644
+--- a/osfmk/arm/pmap/pmap.c
++++ b/osfmk/arm/pmap/pmap.c
+@@ -1882,7 +1882,9 @@ pmap_map_bd(
+ 	while (paddr < end) {
+ 		ptep = pmap_pte(kernel_pmap, vaddr);
+ 		if (ptep == PT_ENTRY_NULL) {
+-			panic("pmap_map_bd");
++			panic("pmap_map_bd: v=%p p=%p end=%p prot=%#x lr=%p",
++			    (void *)vaddr, (void *)paddr, (void *)end, prot,
++			    __builtin_return_address(0));
+ 		}
+ 		assert(!ARM_PTE_IS_COMPRESSED(*ptep, ptep));
+ 		write_pte_strong(ptep, tmplate);
