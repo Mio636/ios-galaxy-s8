@@ -21,6 +21,7 @@
 
 size_t strlen(const char *);
 void *memset(void *, int, size_t);
+int snprintf(char *, size_t, const char *, ...);
 
 @implementation S8MaliDevice
 
@@ -144,6 +145,38 @@ S8_FORWARDING
 	if (error != NULL)
 		*error = nil;
 	return [[S8Library alloc] initWithDevice:self path:[[url path] UTF8String]];
+}
+
+- (id)newLibraryWithFile:(id)path error:(id *)error
+{
+	if (error != NULL)
+		*error = nil;
+	return [[S8Library alloc] initWithDevice:self path:[path UTF8String]];
+}
+
+- (id)newLibraryWithData:(id)data error:(id *)error
+{
+	if (error != NULL)
+		*error = nil;
+	return [[S8Library alloc] initWithDevice:self bytes:[data bytes] length:[data length]];
+}
+
+- (id)newDefaultLibraryWithBundle:(id)bundle error:(id *)error
+{
+	if (error != NULL)
+		*error = nil;
+	const char *dir = [[bundle bundlePath] UTF8String];
+	char p[1024];
+	if (dir == NULL || snprintf(p, sizeof(p), "%s/default.metallib", dir) >= (int)sizeof(p))
+		return [[S8Library alloc] initWithDevice:self bytes:NULL length:0];
+	return [[S8Library alloc] initWithDevice:self path:p];
+}
+
+- (id)newDefaultLibrary
+{
+	return [self newLibraryWithFile:
+	    [NSString stringWithUTF8String:
+	    "/System/Library/Frameworks/QuartzCore.framework/default.metallib"] error:NULL];
 }
 
 static id s8_error(const char *what)

@@ -17,6 +17,16 @@
 #include "s8mtl_core.h"
 #include "s8mtl_draw.h"
 
+/* Minimal Foundation declarations used to load MPS/QuartzCore metallibs. */
+@interface NSData : NSObject
+- (const void *)bytes;
+- (NSUInteger)length;
+@end
+@interface NSBundle : NSObject
++ (id)bundleForClass:(id)cls;
+- (id)bundlePath;
+@end
+
 /* Bytes per pixel of a MTLPixelFormat (0 = unknown/compressed). */
 unsigned s8_format_bpp(NSUInteger format);
 /* Calls a Metal deallocator block (void (^)(void *pointer, NSUInteger length)). */
@@ -158,6 +168,7 @@ int s8_texture_ref(S8Texture *t, struct s8d_texture *out);
 	struct { char name[64]; uint8_t type; } *_funcs;      /* from the metallib */
 }
 - (instancetype)initWithDevice:(id)device path:(const char *)path;
+- (instancetype)initWithDevice:(id)device bytes:(const uint8_t *)bytes length:(size_t)length;
 @end
 
 @interface S8Function : _MTLObjectWithLabel <MTLFunctionSPI> {

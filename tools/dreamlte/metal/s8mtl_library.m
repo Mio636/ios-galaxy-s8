@@ -91,14 +91,12 @@ static void s8_constants_key(id values, char *out, size_t len)
 
 @implementation S8Library
 
-- (instancetype)initWithDevice:(id)device path:(const char *)path
+- (instancetype)initWithDevice:(id)device bytes:(const uint8_t *)d length:(size_t)len
 {
 	self = [super init];
 	if (self == nil)
 		return nil;
 	_s8device = device;
-	size_t len = 0;
-	uint8_t *d = path ? s8_read_file(path, &len) : NULL;
 	if (d != NULL && len > 0x58 && s8_u32(d) == 0x424c544d /* "MTLB" */) {
 		uint64_t list = s8_u64(d + 0x18);
 		uint32_t count = list + 4 <= len ? s8_u32(d + list) : 0;
@@ -107,8 +105,12 @@ static void s8_constants_key(id values, char *out, size_t len)
 		for (uint32_t i = 0; i < count && off + 4 <= len; i++) {
 			uint32_t flen = s8_u32(d + off);
 			uint64_t p = off + 4, end = off + flen;
+			if (end < off || end > len)
+				break;
 			while (p + 6 <= end && p + 6 <= len && s8_u32(d + p) != 0x54444e45 /* "ENDT" */) {
 				uint16_t sz = s8_u16(d + p + 4);
+				if (p + 6 + sz > end || p + 6 + sz > len)
+					break;
 				if (s8_u32(d + p) == 0x454d414e /* "NAME" */ && sz < sizeof(_funcs[0].name))
 					memcpy(_funcs[_nfuncs].name, d + p + 6, sz);
 				else if (s8_u32(d + p) == 0x45505954 /* "TYPE" */ && sz >= 1)
@@ -119,8 +121,17 @@ static void s8_constants_key(id values, char *out, size_t len)
 			off = end;
 		}
 	}
+	return self;
+}
+
+- (instancetype)initWithDevice:(id)device path:(const char *)path
+{
+	size_t len = 0;
+	uint8_t *d = path ? s8_read_file(path, &len) : NULL;
+	self = [self initWithDevice:device bytes:d length:len];
 	free(d);
-	s8_log("MTL library %s: %u functions", path ? path : "?", _nfuncs);
+	if (self != nil)
+		s8_log("MTL library %s: %u functions", path ? path : "?", _nfuncs);
 	return self;
 }
 
@@ -143,9 +154,22 @@ S8_FORWARDING
 	for (i = 0; i < _nfuncs && n != NULL; i++)
 		if (strcmp(_funcs[i].name, n) == 0)
 			break;
-	if (n == NULL || i == _nfuncs) {
-		s8_log("MTL library: no function %s", n ? n : "(null)");
+	if (n == NULL)
 		return nil;
+	if (i == _nfuncs) {
+		/* MPS asks for short hashed names in its own metallib.  If that
+		 * library was not reached, a stand-in function keeps the caller
+		 * from aborting: our compute pipelines skip dispatches anyway. */
+		static unsigned missing;
+		if (missing++ < 32)
+			s8_log("MTL library: synthesizing unknown function %s", n);
+		S8Function *f = [[S8Function alloc] init];
+		f->_s8device = _s8device;
+		f->_name = [name retain];
+		f->_type = MTLFunctionTypeKernel;
+		if (constants != nil)
+			s8_constants_key(constants, f->_constants, sizeof(f->_constants));
+		return f;
 	}
 	S8Function *f = [[S8Function alloc] init];
 	f->_s8device = _s8device;
