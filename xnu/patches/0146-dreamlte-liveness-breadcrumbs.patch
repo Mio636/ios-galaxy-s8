@@ -1,0 +1,48 @@
+diff -ruN ./bsd/kern/bsd_init.c ../liveness-b/bsd/kern/bsd_init.c
+--- a/bsd/kern/bsd_init.c	2026-11-29 20:33:10.536247339 -0500
++++ b/bsd/kern/bsd_init.c	2026-11-29 20:33:10.568640654 -0500
+@@ -1124,6 +1124,7 @@
+ #endif
+ 	sweet_bkpt_raw("B04-CALL-LOAD-INIT");
+ 	load_init_program(p);
++	sweet_bkpt_raw("B24-BSDINIT-AFTER-LOAD-INIT");
+ 	lock_trace = 1;
+ }
+ 
+diff -ruN ./bsd/kern/kern_exit.c ../liveness-b/bsd/kern/kern_exit.c
+--- a/bsd/kern/kern_exit.c	2026-11-29 20:33:10.538000771 -0500
++++ b/bsd/kern/kern_exit.c	2026-11-29 20:33:10.569710244 -0500
+@@ -1472,6 +1472,14 @@
+ 	struct task *task = proc_task(p);
+ 	struct uthread *ut;
+ 	int error = 0;
++#if defined(ARM64_BOARD_CONFIG_A5XELTE) && defined(DREAMLTE)
++	{
++		extern void sweet_bkpt_raw(const char *);
++		if (proc_getpid(p) == 1) {
++			sweet_bkpt_raw(rv ? "B26-LAUNCHD-EXIT-NONZERO" : "B26-LAUNCHD-EXIT-ZERO");
++		}
++	}
++#endif
+ 	bool proc_exiting = false;
+ 
+ #if DEVELOPMENT || DEBUG
+diff -ruN ./osfmk/kern/s8_load.c ../liveness-b/osfmk/kern/s8_load.c
+--- a/osfmk/kern/s8_load.c	2026-11-29 20:33:10.539946417 -0500
++++ b/osfmk/kern/s8_load.c	2026-11-29 20:33:10.569236618 -0500
+@@ -18,6 +18,7 @@
+ 
+ extern void IOSleep(unsigned int milliseconds);
+ extern vm_offset_t ml_io_map(vm_offset_t phys_addr, vm_size_t size);
++extern void sweet_bkpt_raw(const char *);
+ 
+ #define S8_LOAD_CPUS 8
+ #define S8_LOAD_TASKS 400
+@@ -171,6 +172,7 @@
+ 			}
+ 		}
+ 		printf("%s\n", line);
++		sweet_bkpt_raw("B25-LOAD-HEARTBEAT");
+ 		s8_top_tasks();
+ 		s8_vm_stats();
+ 	}
