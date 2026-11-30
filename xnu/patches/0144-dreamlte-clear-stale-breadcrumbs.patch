@@ -1,0 +1,19 @@
+diff -ruN ./pexpert/arm/pe_serial.c ../bkptclear-b/pexpert/arm/pe_serial.c
+--- a/pexpert/arm/pe_serial.c	2026-11-29 19:46:29.869458984 -0500
++++ b/pexpert/arm/pe_serial.c	2026-11-29 19:46:29.889178857 -0500
+@@ -905,8 +905,14 @@
+ 	uint32_t i, n, seq;
+ 
+ 	for (i = 0; i < 1024; i++) buf[i] = 0;
+-	buf[0] = 0x504b4258u; /* XBKP */
+ 	seq = ++bkpt_seq;
++	if (seq == 1 && sweet_ufs_ready()) {
++		/* Drop breadcrumbs left by earlier boots; seq restarts at 1. */
++		for (i = 0; i < BKPT_SLOTS; i++) {
++			(void)sweet_ufs_raw_write(BKPT_DISK_LBA + i, buf, 1);
++		}
++	}
++	buf[0] = 0x504b4258u; /* XBKP */
+ 	buf[1] = seq;
+ 	for (n = 0; tag != NULL && tag[n] != '\0' && n < 96; n++) {
+ 		((char *)buf)[8 + n] = tag[n];
