@@ -1,0 +1,63 @@
+diff --git a/pexpert/gen/device_tree.c b/pexpert/gen/device_tree.c
+--- a/pexpert/gen/device_tree.c
++++ b/pexpert/gen/device_tree.c
+@@ -52,6 +52,12 @@
+ SECURITY_READ_ONLY_LATE(static vm_size_t) DTSize;
+ SECURITY_READ_ONLY_LATE(static vm_offset_t) DTEnd;
+ 
++static char const *startingP;         // needed for find_entry
++static char const *dt_search_base;
++static char const *dt_search_name;
++static char const *dt_search_value;
++static void *dt_search_caller_lr;
++
+ /*
+  *
+  * Support Routines
+@@ -62,7 +68,7 @@
+ assert_in_dt_region(vm_offset_t const start, vm_offset_t const end, void const *p)
+ {
+ 	if ((vm_offset_t)p < start || (vm_offset_t)p > end) {
+-		panic("Device tree pointer outside of device tree region: pointer %p, DTEnd %lx, start %p, end %p, lr %p", p, (unsigned long)DTEnd, (void *)start, (void *)end, __builtin_return_address(0));
++		panic("Device tree pointer outside of device tree region: pointer %p, DTEnd %lx, start %p, end %p, lr %p, lr1 %p, lr2 %p, caller %p, search %s/%s, searchBase %p, startingP %p", p, (unsigned long)DTEnd, (void *)start, (void *)end, __builtin_return_address(0), __builtin_return_address(1), __builtin_return_address(2), dt_search_caller_lr, dt_search_name ? dt_search_name : "(null)", dt_search_value ? dt_search_value : "(null)", (void *)dt_search_base, (void *)startingP);
+ 	}
+ }
+ #define ASSERT_IN_DT(p) assert_in_dt_region((vm_offset_t)DTRootNode, (vm_offset_t)DTEnd, (p))
+@@ -72,11 +78,15 @@
+ {
+ 	vm_offset_t prop_end;
+ 
+-	assert_in_dt_region(start, end, prop);
++	if ((vm_offset_t)prop < start || (vm_offset_t)prop > end) {
++		panic("Device tree property pointer outside: prop %p, start %p, end %p, caller %p, search %s/%s", prop, (void *)start, (void *)end, dt_search_caller_lr, dt_search_name ? dt_search_name : "(null)", dt_search_value ? dt_search_value : "(null)");
++	}
+ 	if (os_add3_overflow((vm_offset_t)prop, sizeof(DeviceTreeNodeProperty), prop->length, &prop_end)) {
+-		panic("Device tree property overflow: prop %p, length 0x%x", prop, prop->length);
++		panic("Device tree property overflow: prop %p, length 0x%x, caller %p, search %s/%s", prop, prop->length, dt_search_caller_lr, dt_search_name ? dt_search_name : "(null)", dt_search_value ? dt_search_value : "(null)");
++	}
++	if (prop_end < start || prop_end > end) {
++		panic("Device tree property end outside: prop %p, name %s, length %#x, propEnd %p, start %p, end %p, caller %p, search %s/%s", prop, prop->name, prop->length, (void *)prop_end, (void *)start, (void *)end, dt_search_caller_lr, dt_search_name ? dt_search_name : "(null)", dt_search_value ? dt_search_value : "(null)");
+ 	}
+-	assert_in_dt_region(start, end, (void*)prop_end);
+ }
+ #define ASSERT_PROP_IN_DT(prop) assert_prop_in_dt_region((vm_offset_t)DTRootNode, (vm_offset_t)DTEnd, (prop))
+ 
+@@ -274,7 +284,6 @@
+ 	return ref1 == ref2;
+ }
+ 
+-static char const *startingP;         // needed for find_entry
+ int find_entry(const char *propName, const char *propValue, DTEntry *entryH);
+ 
+ int
+@@ -285,6 +294,10 @@
+ 	}
+ 
+ 	startingP = (char const *)DTRootNode;
++	dt_search_base = startingP;
++	dt_search_name = propName;
++	dt_search_value = propValue;
++	dt_search_caller_lr = __builtin_return_address(0);
+ 	return find_entry(propName, propValue, entryH);
+ }
+ 
