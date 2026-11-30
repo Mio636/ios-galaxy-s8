@@ -1,0 +1,12 @@
+diff --git a/pexpert/arm/pe_identify_machine.c b/pexpert/arm/pe_identify_machine.c
+--- a/pexpert/arm/pe_identify_machine.c
++++ b/pexpert/arm/pe_identify_machine.c
+@@ -182,7 +182,7 @@
+ 	uint32_t        prop_size;
+ 	char const      *tmpStr;
+ 
+-	if (SecureDTFindEntry("name", "arm-io", &entryP) == kSuccess) {
++	if (SecureDTLookupEntry(NULL, "/arm-io", &entryP) == kSuccess) {
+ 		if (gPESoCDeviceType == 0) {
+ 			SecureDTGetProperty(entryP, "device_type", (void const **)&tmpStr, &prop_size);
+ 			strlcpy(gPESoCDeviceTypeBuffer, tmpStr, SOC_DEVICE_TYPE_BUFFER_SIZE);
